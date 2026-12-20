@@ -1,7 +1,7 @@
 {
   "name": "ironbrew1-deobfuscator",
   "version": "1.0.0",
-  "description": "Static IronBrew1 (Lua/Luau) deobfuscator: control-flow unflattening + constant folding.",
+  "description": "IronBrew1 (Lua/Luau) deobfuscator: static control-flow unflattening + constant folding, with optional full source recovery.",
   "type": "commonjs",
   "main": "src/index.js",
   "bin": {
@@ -9,7 +9,9 @@
   },
   "scripts": {
     "test": "node test/run.js",
+    "test:full": "node test/full.js",
     "validate": "node test/validate.js",
+    "setup-full": "node scripts/setup-full.js",
     "fetch-samples": "node scripts/fetch-samples.js",
     "deob": "node bin/deobfuscate.js"
   },

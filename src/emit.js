@@ -18,6 +18,7 @@ function exprPrec(node) {
   switch (node.type) {
     case "BinOp": return PREC[node.op];
     case "UnOp": return UNARY_PREC;
+    case "IfExpr": return 0;
     default: return ATOM;
   }
 }
@@ -37,6 +38,13 @@ function emitExpr(node) {
     case "Vararg": return "...";
     case "Name": return node.name;
     case "Paren": return `(${emitExpr(node.expr)})`;
+    case "IfExpr": {
+      const c = node.clauses;
+      let s = `if ${emitExpr(c[0].cond)} then ${emitExpr(c[0].value)}`;
+      for (let i = 1; i < c.length; i++) s += ` elseif ${emitExpr(c[i].cond)} then ${emitExpr(c[i].value)}`;
+      s += ` else ${emitExpr(node.elseExpr)}`;
+      return s;
+    }
     case "Function": return emitFunction(node);
     case "Table": return emitTable(node);
     case "BinOp": {
