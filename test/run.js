@@ -32,6 +32,8 @@ roundtrip(`local x = 0\nwhile x < 10 do x += 1 if x == 5 then continue end end\n
 roundtrip(`local s = [[hello\nworld]]\nreturn s .. "!"\n`, "long string");
 roundtrip(`local t = {}\nfunction t:m(a) return self, a end\nreturn t:m(1)\n`, "method + function stmt");
 roundtrip(`local a = 7 // 2\nreturn a .. ":" .. tostring(a % 2)\n`, "integer division + concat");
+roundtrip(`local a = 1\nreturn if a > 0 then "pos" elseif a < 0 then "neg" else "zero"\n`, "if-expression");
+roundtrip(`return f(")")\n`, "string literal does not match punctuation");
 
 console.log("constant folding");
 {

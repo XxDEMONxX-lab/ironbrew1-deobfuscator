@@ -5,6 +5,7 @@ const { parse } = require("./parser");
 const { emitChunk, emitStmt, emitExpr } = require("./emit");
 const { foldChunk } = require("./fold");
 const { unflattenChunk } = require("./unflatten");
+const { deobfuscateFull, installed: fullBackendInstalled } = require("./full");
 
 /**
  * Deobfuscate an IronBrew1-protected Lua/Luau chunk.
@@ -26,6 +27,8 @@ function deobfuscate(source, options = {}) {
 
 module.exports = {
   deobfuscate,
+  deobfuscateFull,
+  fullBackendInstalled,
   tokenize,
   parse,
   emitChunk,

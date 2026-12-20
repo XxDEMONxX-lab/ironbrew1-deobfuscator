@@ -31,11 +31,13 @@ class Parser {
 
   peek(k = 0) { return this.tokens[this.pos + k]; }
   next() { return this.tokens[this.pos++]; }
-  is(value, k = 0) { const t = this.peek(k); return t.type !== "eof" && t.value === value; }
+  // string tokens carry their unquoted contents in `value`, so a literal like
+  // ")" must never satisfy a punctuation check.
+  is(value, k = 0) { const t = this.peek(k); return t.type !== "eof" && t.type !== "string" && t.value === value; }
   isType(type, k = 0) { return this.peek(k).type === type; }
   expect(value) {
     const t = this.peek();
-    if (t.value !== value || t.type === "eof") throw new ParseError(`expected '${value}'`, t);
+    if (t.value !== value || t.type === "eof" || t.type === "string") throw new ParseError(`expected '${value}'`, t);
     return this.next();
   }
   eat(value) { if (this.is(value)) { return this.next(); } return null; }
@@ -288,6 +290,7 @@ class Parser {
         if (t.value === "true") { this.next(); return { type: "True", start: t.start, end: t.end }; }
         if (t.value === "false") { this.next(); return { type: "False", start: t.start, end: t.end }; }
         if (t.value === "function") { this.next(); return this.parseFunctionBody(t.start); }
+        if (t.value === "if") { this.next(); return this.parseIfExpr(t.start); }
         break;
       case "op":
         if (t.value === "...") { this.next(); return { type: "Vararg", start: t.start, end: t.end }; }
@@ -299,6 +302,24 @@ class Parser {
       default: break;
     }
     throw new ParseError("unexpected token in expression", t);
+  }
+
+  // Luau if-expression: `if cond then a [elseif cond then b]* [else c] end`
+  parseIfExpr(start) {
+    const clauses = [];
+    let cond = this.parseExpr();
+    this.expect("then");
+    clauses.push({ cond, value: this.parseExpr() });
+    while (this.is("elseif")) {
+      this.next();
+      cond = this.parseExpr();
+      this.expect("then");
+      clauses.push({ cond, value: this.parseExpr() });
+    }
+    if (!this.is("else")) throw new ParseError("expected 'else' in if-expression", this.peek());
+    this.next();
+    const elseExpr = this.parseExpr();
+    return { type: "IfExpr", clauses, elseExpr, start, end: elseExpr.end };
   }
 
   parsePrimary() {

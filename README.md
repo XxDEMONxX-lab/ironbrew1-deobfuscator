@@ -44,10 +44,11 @@ Removing that encoding and flattening is what makes the file analyzable.
 | **Structuring** | Reconstructs `if`/`elseif`/`else` and straight-line code from acyclic machines (tree structuring with block duplication). Cyclic machines are kept as loops but their dispatch tree is flattened into a linear `if pc == N` ladder. |
 | **Cleanup** | Drops dead state-variable initialisation and the flattened dispatch scaffolding. |
 | **Emit** | A precedence-aware pretty printer that re-parses to an identical AST. |
+| **Full recovery** *(optional)* | `--full` runs a dynamic backend: it records the VM at run time and lifts the trace back to the original Luau source. Requires Wine and a one-time setup. |
 
-The transformation is **semantics-preserving**. It is validated by running the
-original and the deobfuscated chunk in the official Luau interpreter and
-comparing observable behaviour — see [Validation](#validation).
+The static transformation is **semantics-preserving**. It is validated by
+running the original and the deobfuscated chunk in the official Luau
+interpreter and comparing observable behaviour — see [Validation](#validation).
 
 ## Usage
 
@@ -65,6 +66,10 @@ node bin/deobfuscate.js input.luau --fold-only
 
 # cap the number of basic blocks emitted per unflattened machine
 node bin/deobfuscate.js input.luau --budget 50000
+
+# recover the original source (dynamic backend; see below)
+node scripts/setup-full.js --accept-semantic-lifter-license
+node bin/deobfuscate.js input.luau output.luau --full
 ```
 
 Options:
@@ -74,6 +79,8 @@ Options:
     --fold-only       only constant-fold, do not unflatten control flow
     --budget <n>      max blocks emitted per unflattened machine (default 20000)
     --stats           print transformation statistics to stderr
+    --full            recover original source with the dynamic backend
+    --wine-prefix <d> WINEPREFIX used by the full backend
     --stdout          write result to stdout instead of a file
 -h, --help            show help
 ```
@@ -85,6 +92,14 @@ const { deobfuscate } = require("ironbrew1-deobfuscator");
 
 const { code, stats } = deobfuscate(source, { foldOnly: false, budget: 20000 });
 console.log(stats); // { unflattened, fallback, flattened }
+```
+
+Full source recovery (dynamic backend, see below):
+
+```js
+const { deobfuscateFull } = require("ironbrew1-deobfuscator");
+
+const { source: recovered } = deobfuscateFull("in.luau", "out.luau");
 ```
 
 ## Example
@@ -152,6 +167,9 @@ npm test
 LUAU_BIN=/path/to/luau npm test
 # or just the validation:
 LUAU_BIN=/path/to/luau node test/validate.js
+
+# smoke-test the dynamic backend (skipped when it is not installed)
+npm run test:full
 ```
 
 Current result on the 14 IronBrew1 samples in `samples/`:
@@ -160,24 +178,70 @@ Current result on the 14 IronBrew1 samples in `samples/`:
 14 passed, 0 failed, 0 skipped
 ```
 
+## Full source recovery (optional)
+
+`--full` adds a dynamic backend that recovers the **original program**, not just
+a readable VM. It records the IronBrew1 interpreter while it runs (each dispatch,
+its operands, and the resulting register/stack effects), lifts the trace to an
+intermediate representation, and emits structured Luau.
+
+```bash
+# one-time: fetch the backend into vendor/ib1 (git-ignored)
+node scripts/setup-full.js --accept-semantic-lifter-license
+
+# recover source
+node bin/deobfuscate.js samples/blocks_1.luau blocks.luau --full
+```
+
+`samples/blocks_1.luau` recovers to:
+
+```lua
+local n = 0
+
+for i = 1, 4 do
+	n += i
+end
+
+repeat
+	n += 1
+until n >= 13
+
+return function(n2)
+	return n + n2
+end
+```
+
+All 14 samples in `samples/` recover successfully; the output matches the
+reference implementation's published outputs (modulo local-variable names).
+
+### Backend requirements and licensing
+
+The backend is **not** vendored or redistributed by this repository. Setup
+downloads it into the git-ignored `vendor/ib1` directory:
+
+* `custom-luau.exe` and the recorder/lifter JS — MIT, from
+  [ezmkmey/ironbrew1-deobfuscator](https://github.com/ezmkmey/ironbrew1-deobfuscator).
+* `semantic-lifter.exe` — [luawl/semantic-lifter](https://github.com/luawl/semantic-lifter),
+  **PolyForm Strict 1.0.0** (noncommercial use only). Setup requires the
+  explicit `--accept-semantic-lifter-license` flag before downloading it.
+
+The backend runs as Windows binaries under Wine (`wine64`). It is opaque,
+third-party software; review it before running it. `--full` is dynamic: it
+executes the sample, so only use it on inputs you are willing to run.
+
 ## Scope and limitations
 
-IronBrew1 is a **virtual-machine obfuscator**. The user program is compiled to
-encoded bytecode and executed by the VM interpreter that lives inside the
-flattened code. This tool performs *static* deobfuscation:
+The **static** mode (the default) does not emulate the VM:
 
 * ✅ decodes the constant pool and all encoded state arithmetic;
 * ✅ removes control-flow flattening wherever the recovered CFG is acyclic;
 * ✅ flattens the binary-search dispatch of cyclic machines;
 * ✅ is verified to preserve program semantics;
-* ❌ does **not** emulate the VM, so it does not reconstruct the original
-  high-level Lua program from the embedded bytecode.
+* ❌ does not reconstruct the original high-level Lua from the bytecode.
 
-Full source recovery (mapping the bytecode back to the author's original code)
-requires dynamic VM emulation plus a lifter, which is a much larger project
-(see the reference implementation linked below). This tool is the static
-front-end: it turns an opaque, constant-encoded state machine into readable,
-structured, equivalent Luau that is far easier to analyse and instrument.
+Use `--full` when you need the original source; use the static mode when you
+need a dependency-free, auditable, semantics-preserving transformation that
+does not execute the input.
 
 ## Project layout
 
@@ -188,18 +252,24 @@ src/parser.js          Luau parser -> AST
 src/emit.js            AST -> Luau pretty printer
 src/fold.js            constant folding / algebraic simplification
 src/unflatten.js       state-machine detection, CFG recovery, structuring
+src/full.js            optional dynamic-backend driver (--full)
 src/index.js           public API
 test/run.js            unit tests
 test/validate.js       Luau semantic-equivalence harness
+test/full.js           dynamic-backend smoke test
 test/fixtures/         small self-contained flattened machines
 scripts/fetch-samples.js  download the sample corpus
+scripts/setup-full.js  fetch/install the backend into vendor/ (Wine)
+vendor/ib1/            downloaded backend (git-ignored)
 ```
 
 ## Credits and references
 
 * [luau-lang/luau](https://github.com/luau-lang/luau) — used to validate semantics.
 * [ezmkmey/ironbrew1-deobfuscator](https://github.com/ezmkmey/ironbrew1-deobfuscator) —
-  the sample corpus and a reference (dynamic) deobfuscator.
+  the sample corpus and the recorder/lifter used by the optional `--full` backend (MIT).
+* [luawl/semantic-lifter](https://github.com/luawl/semantic-lifter) — the optional
+  IR-lifting backend (PolyForm Strict 1.0.0; downloaded on demand, not redistributed).
 * The IronBrew project for the original obfuscator.
 
 ## License

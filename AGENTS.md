@@ -12,8 +12,11 @@ IronBrew1-protected Lua/Luau chunks. See `README.md` for the full description.
 ```bash
 npm test                                  # unit tests (no external deps)
 LUAU_BIN=/path/to/luau npm test           # + semantic equivalence validation
+npm run test:full                         # dynamic backend smoke test (skips if absent)
 node scripts/fetch-samples.js             # download the 14-sample corpus (~7 MB)
+node scripts/setup-full.js --accept-semantic-lifter-license  # install backend (Wine)
 node bin/deobfuscate.js in.luau out.luau --stats
+node bin/deobfuscate.js in.luau out.luau --full   # recover original source
 ```
 
 The Luau interpreter used for validation can be downloaded from
@@ -42,6 +45,10 @@ lexer.js  -> parser.js (AST) -> fold.js -> unflatten.js -> emit.js
     (`flattenDispatch`).
 * `emit.js`: precedence-aware pretty printer; output must re-parse to the same
   AST (`emit(parse(emit(parse(x)))) === emit(parse(x))`).
+* `full.js`: optional `--full` driver. Runs the git-ignored backend in
+  `vendor/ib1` (recorder + semantic lifter) under Wine. Paths passed to the
+  Windows exes must be `Z:\...` (`toWin`); the Linux-side wrapper accepts
+  POSIX paths. Not part of `npm test`.
 
 ## Important invariants
 
@@ -53,7 +60,11 @@ lexer.js  -> parser.js (AST) -> fold.js -> unflatten.js -> emit.js
 
 ## Known limitations
 
-This is a *static* deobfuscator. It does not emulate the IronBrew1 VM, so it
-does not recover the original high-level program from the embedded bytecode.
-Cyclic machines keep their loop but get a flattened dispatch. See README
-"Scope and limitations".
+The default (static) mode does not emulate the IronBrew1 VM, so it does not
+recover the original high-level program from the embedded bytecode. Cyclic
+machines keep their loop but get a flattened dispatch. Use `--full` (dynamic
+backend) for source recovery. See README "Scope and limitations".
+
+The `--full` backend is a git-ignored download, not committed: the semantic
+lifter is PolyForm Strict 1.0.0 (noncommercial). Do not vendor `vendor/ib1` or
+commit its binaries.
